@@ -1,10 +1,13 @@
+import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { useState } from "react";
-import { describe, expect, it } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 import { act, render } from "../../../test/render";
 import { getWorkspaceFocusRequestVersion, startWorkspaceFocus } from "../../lib/workspaceFocus";
-import { PanelLayoutControls } from "./PanelLayoutControls";
+import { PanelLayoutControls, WorkspaceTitlebarControls } from "./PanelLayoutControls";
 
 function Workspace() {
   const [open, setOpen] = useState(true);
@@ -77,3 +80,42 @@ describe("PanelLayoutControls right panel toggle", () => {
     await expect.element(toggle).toHaveFocus();
   });
 });
+
+it.each(["ltr", "rtl"] as const)(
+  "positions panel controls away from the sidebar in %s and after changing direction",
+  async (initialDirection) => {
+    await page.viewport(1000, 800);
+    const layout = (direction: "ltr" | "rtl") => (
+      <DirectionProvider direction={direction}>
+        <div dir={direction}>
+          <WorkspaceTitlebarControls
+            showMaximizeControl
+            rightPanelOpen
+            animationsActive={false}
+            maximized={false}
+            onToggleMaximized={() => {}}
+          >
+            <button type="button">Panels</button>
+          </WorkspaceTitlebarControls>
+        </div>
+      </DirectionProvider>
+    );
+    await using screen = await render(layout(initialDirection));
+    for (const direction of [
+      initialDirection,
+      initialDirection === "rtl" ? "ltr" : "rtl",
+    ] as const) {
+      await screen.rerender(layout(direction));
+      await expect.element(screen.getByRole("button", { name: "Panels" })).toBeVisible();
+      await vi.waitFor(() => {
+        const controls = screen.container.querySelector<HTMLElement>(
+          "[data-workspace-titlebar-controls]",
+        )!;
+        const bounds = controls.getBoundingClientRect();
+        const edgeDistance = direction === "rtl" ? bounds.left : window.innerWidth - bounds.right;
+        expect(edgeDistance).toBeGreaterThanOrEqual(10);
+        expect(edgeDistance).toBeLessThan(20);
+      });
+    }
+  },
+);
